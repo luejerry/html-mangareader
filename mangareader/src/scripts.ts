@@ -24,6 +24,7 @@
   const smoothScrollCheckbox = document.getElementById('input-smooth-scroll') as HTMLInputElement;
   const darkModeCheckbox = document.getElementById('input-dark-mode') as HTMLInputElement;
   const seamlessCheckbox = document.getElementById('input-seamless') as HTMLInputElement;
+  const rotateCheckbox = document.getElementById('input-rotate') as HTMLInputElement;
   const scrubberIconDiv = document.getElementById('scrubber-icon') as HTMLDivElement;
   const scrubberContainerDiv = document.getElementById('scrubber-container') as HTMLDivElement;
   const scrubberDiv = document.getElementById('scrubber') as HTMLDivElement;
@@ -47,6 +48,22 @@
     viewDirection: 'vertical',
   };
 
+  let isRotated = false;
+
+  // Kinetic scrolling state
+  const kineticState = {
+    velocity: { x: 0, y: 0 },
+    lastTime: 0,
+    animationFrame: null as number | null,
+
+    // Tuning constants
+    SCROLL_SPEED: 0.8,        // Multiplier for mouse movement to scroll (reduced from 1.5)
+    DECELERATION: 0.92,       // Friction (smaller = more friction)
+    MIN_VELOCITY: 0.1,        // Minimum velocity threshold
+    FLICK_MULTIPLIER: 1.0,    // Additional multiplier for fast movements
+    COMPOUND_DECAY: 0.98,     // How much previous velocity is retained when flicking
+  };
+
   /**
    * Read local `config.ini` file which is encoded in base64 in the `body[data-config]` attribute.
    * @returns Parsed config object, or empty object if valid config not found.
@@ -65,10 +82,17 @@
    */
   function setupIntersectionObserver(threshold: number, rootMargin: string): IntersectionObserver {
     const throttledUpdateLoadedImages = throttle(updateLoadedImages, 1000);
-    const observer = onIntersectChange(
-      (target: HTMLElement) => {
+    const observer = new IntersectionObserver(
+      (entries) => {
+        const visibleEntries = entries.filter((entry) => entry.intersectionRatio > threshold);
+        if (visibleEntries.length == 0) {
+          return;
+        }
+        const target = visibleEntries
+          .reduce((mostVisible, entry) => entry.intersectionRatio > mostVisible.intersectionRatio ? entry : mostVisible)
+          .target as HTMLElement;
         visiblePage = target;
-        if (target.dataset.index == null) {
+        if (target.dataset?.index == null) {
           return;
         }
         // Update the URL hash as user scrolls.
@@ -88,7 +112,7 @@
           );
         }
       },
-      { threshold, rootMargin },
+      { threshold, rootMargin, root: document.getElementById('rotating-viewport') },
     );
     for (const page of pages) {
       observer.observe(page);
@@ -192,6 +216,7 @@
     setupZenscroll(config);
     setupDarkMode(config);
     setupSeamless(config);
+    setupRotation(config);
     setupScrubber(configIni);
   }
 
@@ -282,6 +307,17 @@
     if (config.seamless) {
       const change = new Event('change', { cancelable: true });
       seamlessCheckbox.dispatchEvent(change);
+    }
+  }
+
+  /**
+   * Apply the user's last selected rotation preference.
+   */
+  function setupRotation(config: LocalConfig): void {
+    rotateCheckbox.checked = config.rotated ?? false;
+    if (config.rotated) {
+      const change = new Event('change', { cancelable: true });
+      rotateCheckbox.dispatchEvent(change);
     }
   }
 
@@ -550,20 +586,224 @@
     visiblePage?.scrollIntoView({ inline: 'center' });
   }
 
+  function handleRotation(event: Event): void {
+    if (!(event.target instanceof HTMLInputElement)) {
+      return;
+    }
+    const rotationEnabled = event.target.checked;
+    isRotated = rotationEnabled;
+    if (rotationEnabled) {
+      document.body.classList.add('rotated');
+    } else {
+      document.body.classList.remove('rotated');
+    }
+    writeConfig({
+      rotated: rotationEnabled,
+    });
+  }
+
+
   function handleHorizontalScroll(event: WheelEvent): void {
     if (event.ctrlKey || event.shiftKey || event.altKey || event.metaKey || !event.deltaY) {
       return;
     }
+
+    const viewport = document.getElementById('rotating-viewport');
+    if (!viewport) {
+      return;
+    }
+
     switch (scrubberState.viewDirection) {
       case 'horizontal':
         event.preventDefault();
-        window.scrollBy({ left: event.deltaY });
+        viewport.scrollBy({ left: event.deltaY });
         return;
       case 'horizontal-rtl':
         event.preventDefault();
-        window.scrollBy({ left: -event.deltaY });
+        viewport.scrollBy({ left: -event.deltaY });
         return;
     }
+  }
+
+  /**
+   * Start kinetic scrolling animation
+   */
+  function startKineticAnimation(): void {
+    if (kineticState.animationFrame) {
+      return;
+    }
+
+    function animate(): void {
+      const vx = Math.abs(kineticState.velocity.x);
+      const vy = Math.abs(kineticState.velocity.y);
+
+      // Check if velocity is above minimum threshold
+      if (vx > kineticState.MIN_VELOCITY || vy > kineticState.MIN_VELOCITY) {
+        // Apply scrolling based on current view mode
+        const viewport = document.getElementById('rotating-viewport');
+        if (!viewport) {
+          return;
+        }
+
+        const scroll = { top: 0, left: 0 };
+
+        if (scrubberState.viewDirection === 'horizontal') {
+          scroll.left = kineticState.velocity.x;
+        } else if (scrubberState.viewDirection === 'horizontal-rtl') {
+          scroll.left = -kineticState.velocity.x;
+        } else {
+          // Vertical scrolling
+          scroll.top = kineticState.velocity.y;
+        }
+
+        scroll.top = Math.round(scroll.top);
+        scroll.left = Math.round(scroll.left);
+        viewport.scrollBy(scroll);
+
+        // Apply deceleration
+        kineticState.velocity.x *= kineticState.DECELERATION;
+        kineticState.velocity.y *= kineticState.DECELERATION;
+
+        kineticState.animationFrame = requestAnimationFrame(animate);
+      } else {
+        // Stop animation when velocity is too low
+        kineticState.velocity.x = 0;
+        kineticState.velocity.y = 0;
+        kineticState.animationFrame = null;
+      }
+    }
+
+    kineticState.animationFrame = requestAnimationFrame(animate);
+  }
+
+  /**
+   * Handle pointer lock mouse movement for kinetic scrolling
+   */
+  function handlePointerLockMove(event: MouseEvent): void {
+    if (isRotated) {
+      kineticScroll(-event.movementY, -event.movementX);
+    } else {
+      kineticScroll(event.movementX, event.movementY);
+    }
+  }
+
+  function kineticScroll(scrollX: number, scrollY: number) {
+    const currentTime = performance.now();
+    const deltaTime = currentTime - kineticState.lastTime;
+
+    if (deltaTime > 0) {
+      let movementX = scrollX;
+      let movementY = scrollY;
+
+      // Calculate instantaneous velocity from mouse movement
+      // Invert Y for natural scrolling (mouse down = scroll up)
+      const instantVelocityY = -movementY * kineticState.SCROLL_SPEED;
+      const instantVelocityX = movementX * kineticState.SCROLL_SPEED;
+
+      // Detect fast flicks (high velocity movements)
+      const speed = Math.abs(instantVelocityY);
+      let multiplier = 1;
+
+      if (speed > 15) {
+        // Fast flick detected
+        multiplier = kineticState.FLICK_MULTIPLIER * (1 + speed / 30);
+      }
+
+      // Compound velocity for successive flicks
+      if (Math.sign(instantVelocityY) === Math.sign(kineticState.velocity.y)) {
+        // Same direction: compound the velocity
+        kineticState.velocity.y = kineticState.velocity.y * kineticState.COMPOUND_DECAY +
+                                  instantVelocityY * multiplier;
+      } else {
+        // Direction change: reset velocity
+        kineticState.velocity.y = instantVelocityY * multiplier;
+      }
+
+      // Also handle X velocity (for horizontal scrolling modes)
+      kineticState.velocity.x = instantVelocityX;
+    }
+
+    kineticState.lastTime = currentTime;
+
+    // Start or continue animation
+    if (!kineticState.animationFrame) {
+      startKineticAnimation();
+    }
+  }
+
+  /**
+   * Check if click is on interactive UI element
+   */
+  function isUIElement(target: EventTarget | null): boolean {
+    if (!(target instanceof HTMLElement)) {
+      return false;
+    }
+
+    // Check if target or any parent is a UI element
+    const element = target.closest('.toolbar, #scrubber-icon, #scrubber-container, #scrubber, .next, .prev');
+    return element !== null;
+  }
+
+  /**
+   * Handle clicks to enter/exit pointer lock
+   */
+  function togglePointerLock(event: MouseEvent): void {
+    // Don't trigger on UI elements
+    if (isUIElement(event.target)) {
+      return;
+    }
+
+    if (document.pointerLockElement === document.body) {
+      // Exit pointer lock on click while locked
+      document.exitPointerLock();
+    } else {
+      // Enter pointer lock
+      document.body.requestPointerLock();
+    }
+  }
+
+  /**
+   * If the request to start pointer lock was successful, then start single finger scrolling mode
+   */
+  function toggleSingleFingerScrolling() {
+    if (document.pointerLockElement === document.body) {
+      kineticState.lastTime = performance.now();
+      kineticState.velocity.x = 0;
+      kineticState.velocity.y = 0;
+      document.addEventListener('mousemove', handlePointerLockMove);
+    } else {
+      document.removeEventListener('mousemove', handlePointerLockMove);
+    }
+  }
+
+  /**
+   * macOS Safari has a bug that the pointerlock banner
+   * > Your mouse pointer is hidden. Press Esc (Escape) once to dismiss this banner. Press Esc again to reveal your mouse pointer.
+   * resizes the window, but the vh and vw CSS units do not get reset to the browser window size after it disappears. This function
+   * works around that, making sure there's never an ugly white bar on the bottom of the window after pointerlock is entered/exited,
+   * and that the manga reader viewport is always fullscreen.
+   */
+  function updateViewportCSSVars() {
+    const viewportMeasurer = document.getElementById('viewport-measurer');
+    if (!viewportMeasurer) {
+      return;
+    }
+    function updateCSSViewportHeight(viewportMeasurer: Element) {
+      const realHeight = document.documentElement.clientHeight;
+      const boundingRect = viewportMeasurer.getBoundingClientRect();
+      if (boundingRect.height !== realHeight) {
+        document.documentElement.style.setProperty('--viewport-height', `${realHeight}px`);
+        requestAnimationFrame(() => updateCSSViewportHeight(viewportMeasurer));
+      } else {
+        document.documentElement.style.setProperty('--viewport-height', '100vh');
+      }
+    }
+    updateCSSViewportHeight(viewportMeasurer);
+  }
+
+  function setupCSSViewportVars() {
+    window.addEventListener('resize', updateViewportCSSVars);
+    window.addEventListener('orientationchange', updateViewportCSSVars);
   }
 
   function setupListeners(): void {
@@ -584,8 +824,14 @@
     smoothScrollCheckbox.addEventListener('change', handleSmoothScroll);
     darkModeCheckbox.addEventListener('change', handleDarkMode);
     seamlessCheckbox.addEventListener('change', handleSeamless);
+    rotateCheckbox.addEventListener('change', handleRotation);
 
     document.addEventListener('wheel', handleHorizontalScroll, { passive: false });
+
+    // Click handler for entering/exiting pointer lock
+    document.addEventListener('click', togglePointerLock);
+    // Pointer lock change event
+    document.addEventListener('pointerlockchange', toggleSingleFingerScrolling);
   }
 
   function setupScrubberPreview(): HTMLImageElement[] {
@@ -745,6 +991,7 @@
 
   async function main(): Promise<void> {
     setupListeners();
+    setupCSSViewportVars();
     loadSettings();
     checkVersion();
   }

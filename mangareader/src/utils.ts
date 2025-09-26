@@ -2,30 +2,6 @@
  * GENERIC UTILITY FUNCTIONS
  */
 
-/**
- * Convenience function that creates an `IntersectionObserver` that executes a callback passing it
- * the element that is intersecting the viewport with the greatest intersection ratio.
- */
-function onIntersectChange(
-  targetIntersectHandler: (t: HTMLElement) => void,
-  { threshold, rootMargin }: { threshold: number; rootMargin?: string },
-): IntersectionObserver {
-  return new IntersectionObserver(
-    (entries) => {
-      entries
-        .filter((entry) => entry.intersectionRatio > threshold)
-        .sort((a, b) => b.intersectionRatio - a.intersectionRatio)
-        .map((entry) => entry.target as HTMLElement)
-        .forEach((target, index) => {
-          if (!index) {
-            targetIntersectHandler(target);
-          }
-        });
-    },
-    { threshold: [threshold], rootMargin },
-  );
-}
-
 function asyncTimeout(millis: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(() => resolve(), millis);

@@ -16,6 +16,11 @@
     U+2074, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+:root {
+  --viewport-width: 100vw;
+  --viewport-height: 100vh;
+}
+
 body {
   --body-bg-color: #f0f0f0;
   --img-border-color: #dddddd;
@@ -45,7 +50,8 @@ body {
   background-color: var(--body-bg-color);
   font-family: Roboto, sans-serif;
   color: var(--text-color);
-  margin: -2px; // prevent vertical scrollbar when fit height and horizontal layout
+  margin: 0; // prevent vertical scrollbar when fit height and horizontal layout
+  overflow: hidden;
 
   &.dark {
     --body-bg-color: black;
@@ -83,12 +89,35 @@ body {
     --page-vertical-margin: 0;
     --page-horizontal-margin: 0;
   }
+
+  &.rotated {
+    #rotating-viewport {
+      transform-origin: top right;
+      transform: rotate(90deg) scale(calc(var(--viewport-height) / var(--viewport-width))) translateX(100%);
+      height: calc(var(--viewport-width) * var(--viewport-width) / var(--viewport-height));
+    }
+  }
 }
 
 #pages-container-div {
   display: var(--pages-container-display);
   flex-direction: var(--pages-container-direction);
   width: max-content;
+}
+
+#rotating-viewport {
+  height: var(--viewport-height);
+  width: var(--viewport-width);
+  overflow: scroll;
+}
+
+#viewport-measurer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  height: var(--viewport-height);
+  width: var(--viewport-width);
 }
 
 /* Override user agent stylesheet */
@@ -189,7 +218,7 @@ input {
 
     /* Note: this is the exact height of the menu. Must be explicitly set in order to animate
     height transition */
-    height: 520px;
+    height: 560px;
 
     .menu-header {
       .menu-icon {
