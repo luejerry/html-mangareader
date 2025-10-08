@@ -18,6 +18,7 @@ interface LocalConfig {
   smoothScroll?: boolean;
   darkMode?: boolean;
   seamless?: boolean;
+  rotated?: boolean;
   scaling?: Scaling;
   direction?: Direction;
 }

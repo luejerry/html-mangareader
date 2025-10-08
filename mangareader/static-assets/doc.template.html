@@ -7,7 +7,10 @@
   </head>
   <body data-config="${config}">
     <div id="version">${version}</div>
-    <div id="pages-container-div">${pages}</div>
+    <div id="viewport-measurer"></div>
+    <div id="rotating-viewport">
+      <div id="pages-container-div">${pages}</div>
+    </div>
     <div class="toolbar">
       <div class="menu-header">
         <div class="menu-icon"></div>
@@ -66,6 +69,10 @@
         <label class="label-toggle">
           <input type="checkbox" id="input-dark-mode" class="input-toggle" />
           <span>Dark mode</span>
+        </label>
+        <label class="label-toggle">
+          <input type="checkbox" id="input-rotate" class="input-toggle" />
+          <span>Rotate 90°</span>
         </label>
       </div>
     </div>
